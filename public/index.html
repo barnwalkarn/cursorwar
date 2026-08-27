@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Arena — Multiplayer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050712;color:#fff;font-family:system-ui,Arial;overflow:hidden}
+#top{height:64px;background:#0b0e1d;border-bottom:1px solid #252c49;display:flex;align-items:center;justify-content:space-between;padding:8px 16px;position:relative;z-index:10}
+.logo{font-weight:1000;letter-spacing:3px}.info{display:flex;gap:8px;align-items:center}.pill{background:#14192d;border:1px solid #2b3354;padding:8px 11px;border-radius:10px;font-size:12px}
+#game{position:relative;height:calc(100vh - 64px);background:radial-gradient(circle,#151c3a,#050712 65%)}
+canvas{width:100%;height:100%;display:block}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100% - 30px));background:#0c1022f5;border:1px solid #303a62;border-radius:22px;padding:26px;text-align:center;box-shadow:0 20px 80px #000b;z-index:20}
+h1{margin:0 0 8px;font-size:40px;letter-spacing:2px}
+p{color:#aeb7d6;line-height:1.5}
+.row{display:flex;gap:9px;margin:10px 0}
+input,select{flex:1;min-width:0;padding:13px;border-radius:11px;border:1px solid #30395b;background:#070a15;color:white;font-size:16px}
+button{padding:13px 17px;border:0;border-radius:11px;background:#6658e8;color:white;font-weight:900;cursor:pointer}
+button.alt{background:#202744}button:disabled{opacity:.45;cursor:not-allowed}
+.hidden{display:none!important}
+.roomcode{font-size:34px;letter-spacing:7px;font-weight:1000;color:#79e8ff;margin:14px}
+.hint{font-size:12px;color:#7e88ad}
+.players{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:15px}
+.player{padding:7px 10px;border:1px solid #2e3657;background:#151a30;border-radius:9px;font-size:12px}
+#error{margin-top:12px;padding:10px;border-radius:10px;background:#3a1422;color:#ff9caf;font-size:13px}
+#status{position:absolute;left:50%;top:15px;transform:translateX(-50%);padding:8px 14px;background:#090d1bd9;border:1px solid #2b3453;border-radius:99px;font-size:12px;z-index:12;white-space:nowrap}
+#countdown{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:18;pointer-events:none;background:#03051066}
+#countNum{font-size:clamp(110px,25vw,240px);font-weight:1000;color:#fff;text-shadow:0 0 50px #61f5ff;animation:pop .9s ease both}
+@keyframes pop{0%{transform:scale(1.5);opacity:0}30%{opacity:1}100%{transform:scale(1);opacity:1}}
+#timer{position:absolute;left:50%;top:60px;transform:translateX(-50%);font-size:25px;font-weight:1000;letter-spacing:2px;text-shadow:0 0 20px #fff;z-index:11}
+#scoreboard{position:absolute;right:14px;top:60px;width:220px;background:#080c1bd9;border:1px solid #283252;border-radius:13px;padding:10px;z-index:12}
+.scoreline{display:flex;justify-content:space-between;padding:6px 2px;border-bottom:1px solid #202844;font-size:12px}
+.scoreline small{color:#7782a6;margin-left:5px}
+.duration{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:14px 0}
+.duration button{background:#151b31;border:1px solid #30395b}
+.duration button.selected{background:#6658e8;border-color:#887cff}
+#customWrap{display:none;margin-top:8px}.customrow{display:flex;gap:8px;justify-content:center}.customrow input{max-width:130px}.customrow select{max-width:130px}
+#leaderboard{width:min(600px,calc(100% - 30px));max-height:80vh;overflow:auto}
+.lbrow{display:grid;grid-template-columns:45px 1fr 80px 70px 70px;gap:8px;padding:12px 6px;border-bottom:1px solid #252d49;text-align:left;align-items:center}
+.lbhead{font-size:11px;color:#7e88ad}.rank{font-size:20px;font-weight:1000}.winner{font-size:17px;font-weight:900;color:#79e8ff}
+#killfeed{position:absolute;left:14px;bottom:18px;z-index:12;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.kill{background:#080c1bd9;border:1px solid #283252;border-radius:8px;padding:7px 10px;font-size:12px;animation:fade 4s forwards}
+@keyframes fade{0%,70%{opacity:1}100%{opacity:0}}
+
+/* Power-ups */
+#buffs{position:absolute;left:14px;top:60px;z-index:13;display:flex;gap:7px;flex-wrap:wrap;max-width:430px;pointer-events:none}
+.buff{padding:7px 10px;border-radius:10px;background:#080c1be8;border:1px solid #30395b;font-size:11px;font-weight:900}
+.buff.shield{color:#61f5ff;border-color:#61f5ff}.buff.damage{color:#ff63d5;border-color:#ff63d5}.buff.speed{color:#ffd34e;border-color:#ffd34e}
+.powerHelp{margin:12px 0;padding:10px;border:1px solid #252d49;background:#080c1b;border-radius:11px;text-align:left;font-size:11px;color:#aeb7d6;line-height:1.6}
+</style>
+</head>
+<body>
+<div id="top">
+  <div class="logo">⚡ NEON ARENA</div>
+  <div class="info">
+    <div class="pill">ROOM <b id="roomTop">—</b></div>
+    <div class="pill">PLAYERS <b id="count">0</b>/5</div>
+  </div>
+</div>
+
+<div id="game">
+<canvas id="c"></canvas>
+<div id="status">Connecting…</div>
+<div id="timer" class="hidden">05:00</div><div id="buffs"></div>
+
+<div id="scoreboard" class="hidden">
+  <div class="hint">LIVE SCOREBOARD</div>
+  <div id="scoreRows"></div>
+</div>
+
+<div id="killfeed"></div>
+
+<div id="countdown" class="hidden">
+  <div id="countNum">3</div>
+</div>
+
+<div class="panel" id="menu">
+  <h1>NEON ARENA</h1>
+  <p>Fast multiplayer arena combat. Pick the match time, invite up to 4 friends, and keep fighting until the clock reaches zero.</p>
+
+  <div class="row">
+    <input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
+  </div>
+
+  <div class="hint">MATCH TIME</div>
+  <div class="duration">
+    <button type="button" data-minutes="5">⚡ 5 MIN</button>
+    <button type="button" data-minutes="10">🔥 10 MIN</button>
+    <button type="button" id="customBtn">⏱ CUSTOM</button>
+  </div>
+
+  <div id="customWrap">
+    <div class="customrow">
+      <input id="customValue" type="number" min="1" max="120" value="15" placeholder="Time">
+      <select id="customUnit">
+        <option value="minutes">Minutes</option>
+        <option value="seconds">Seconds</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="row">
+    <button id="create" style="width:100%">CREATE ROOM</button>
+  </div>
+
+  <div class="row">
+    <input id="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off">
+    <button class="alt" id="join">JOIN ROOM</button>
+  </div>
+
+  <div class="powerHelp">
+<b>🛡️ Protection</b> 50% less damage &nbsp; 
+<b>💥 Blast</b> 50% more damage + bigger shots &nbsp;
+<b>⚡ Speed</b> 40% faster movement<br>
+Move close to a crystal to collect it. Effects last 10 seconds.
+</div>
+<div id="error" class="hidden"></div>
+  <p class="hint">No database. Room, scores, kills and timer exist only in server memory.</p>
+</div>
+
+<div class="panel hidden" id="lobby">
+  <div class="hint">YOUR ROOM</div>
+  <div class="roomcode" id="room">------</div>
+  <p id="durationLabel">Match time</p>
+  <div class="players" id="players"></div>
+  <p id="lobbyHint" class="hint">Waiting for players…</p>
+  <button id="start">START BATTLE</button>
+</div>
+
+<div class="panel hidden" id="dead">
+  <h1>💥 DESTROYED</h1>
+  <p id="deadText">Respawning…</p>
+</div>
+
+<div class="panel hidden" id="leaderboard">
+  <div class="hint">MATCH OVER</div>
+  <h1>🏆 FINAL LEADERBOARD</h1>
+  <p id="winnerText"></p>
+  <div class="lbrow lbhead"><span>#</span><span>PLAYER</span><span>SCORE</span><span>KILLS</span><span>DEATHS</span></div>
+  <div id="leaderRows"></div>
+  <br>
+  <button id="newMatch">NEW MATCH</button>
+</div>
+</div>
+
+<script>
+const c=document.getElementById("c"),ctx=c.getContext("2d"),$=id=>document.getElementById(id);
+
+let W=0,H=0,ws=null,me=null,room="",host=false,phase="lobby";
+let players=new Map(),keys={},shots=[],particles=[],mouse={x:0,y:0};
+let lastSend=0,shownCountdown=-1,deathShown=false,matchEndsAt=0;
+let selectedMinutes=5,customMode=false;
+let powerups=new Map();
+
+const colors=["#61f5ff","#ff4965","#4d82ff","#ffd34e","#ff63d5"];
+const POWER_INFO={
+  shield:{icon:"🛡️",name:"PROTECTION",color:"#61f5ff"},
+  damage:{icon:"💥",name:"BLAST AMMO",color:"#ff63d5"},
+  speed:{icon:"⚡",name:"SPEED",color:"#ffd34e"}
+};
+
+function resize(){W=c.width=c.clientWidth;H=c.height=c.clientHeight}
+addEventListener("resize",resize);resize();
+
+function setStatus(s){$("status").textContent=s}
+function showError(s){$("error").textContent=s;$("error").classList.remove("hidden")}
+function clearError(){$("error").classList.add("hidden")}
+function send(o){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(o))}
+function getName(){return $("name").value.trim()||"Player"}
+
+document.querySelectorAll("[data-minutes]").forEach(btn=>{
+  btn.onclick=()=>{
+    customMode=false;
+    selectedMinutes=Number(btn.dataset.minutes);
+    document.querySelectorAll("[data-minutes]").forEach(b=>b.classList.remove("selected"));
+    btn.classList.add("selected");
+    $("customWrap").style.display="none";
+  };
+});
+document.querySelector('[data-minutes="5"]').classList.add("selected");
+
+$("customBtn").onclick=()=>{
+  customMode=true;
+  document.querySelectorAll("[data-minutes]").forEach(b=>b.classList.remove("selected"));
+  $("customWrap").style.display="block";
+};
+
+function chosenMinutes(){
+  if(!customMode)return selectedMinutes;
+  const value=Number($("customValue").value);
+  if(!Number.isFinite(value)||value<=0)return null;
+  const unit=$("customUnit").value;
+  const minutes=unit==="seconds"?value/60:value;
+  if(minutes<=0||minutes>120)return null;
+  return minutes;
+}
+
+function connect(){
+  if(!location.host){
+    setStatus("Server URL required");
+    showError("Run node server.js and open http://localhost:3000. Do not double-click index.html.");
+    return;
+  }
+
+  const proto=location.protocol==="https:"?"wss":"ws";
+
+  try{ws=new WebSocket(proto+"://"+location.host)}
+  catch(e){showError("Could not create WebSocket connection.");return}
+
+  ws.onopen=()=>{
+    setStatus("Connected ✓");
+    clearError();
+  };
+
+  ws.onerror=()=>{
+    setStatus("Connection error");
+    showError("Could not connect. Make sure node server.js is running.");
+  };
+
+  ws.onclose=()=>setStatus("Disconnected");
+
+  ws.onmessage=e=>{
+    let m;
+    try{m=JSON.parse(e.data)}catch{return}
+
+    if(m.type==="serverReady"){setStatus("Connected — ready");return}
+
+    if(m.type==="error"){showError(m.message);return}
+
+    if(m.type==="created"||m.type==="joined"){
+      room=m.room;me=m.id;host=!!m.host;
+
+      $("menu").classList.add("hidden");
+      $("lobby").classList.remove("hidden");
+      $("room").textContent=room;
+      $("roomTop").textContent=room;
+
+      if(m.durationMs){
+        $("durationLabel").textContent="Match: "+formatDuration(m.durationMs);
+      }
+
+      clearError();
+      return;
+    }
+
+    if(m.type==="state"){
+      const previousPhase=phase;
+      phase=m.phase;
+      host=(m.hostId===me);
+      matchEndsAt=m.endsAt||0;
+
+      players.clear();
+      (m.players||[]).forEach(p=>players.set(p.id,p));
+      powerups.clear();
+      (m.powerups||[]).forEach(power=>powerups.set(power.id,power));
+
+      $("count").textContent=players.size;
+      updateBuffs();
+
+      renderLobby();
+      renderScores();
+
+      if(phase==="countdown"){
+        $("lobby").classList.add("hidden");
+        $("scoreboard").classList.remove("hidden");
+        $("dead").classList.add("hidden");
+        $("timer").classList.add("hidden");
+        showCountdown(m.countdown);
+      }
+
+      if(phase==="battle"){
+        $("lobby").classList.add("hidden");
+        $("scoreboard").classList.remove("hidden");
+        $("timer").classList.remove("hidden");
+        hideCountdown();
+        setStatus("BATTLE! WASD + mouse + click");
+
+        const p=players.get(me);
+
+        if(p && !p.alive && !deathShown){
+          deathShown=true;
+          $("dead").classList.remove("hidden");
+          $("deadText").textContent="You were destroyed. Respawning…";
+        }
+
+        if(p && p.alive){
+          deathShown=false;
+          $("dead").classList.add("hidden");
+        }
+      }
+
+      if(phase==="finished"){
+        $("scoreboard").classList.remove("hidden");
+        $("timer").classList.add("hidden");
+        $("dead").classList.add("hidden");
+        hideCountdown();
+      }
+
+      return;
+    }
+
+    if(m.type==="playerUpdate"){
+      const p=players.get(m.id);
+      if(p)Object.assign(p,m);
+      renderScores();
+      updateBuffs();
+      return;
+    }
+
+    if(m.type==="shot")shots.push({...m,life:1});
+
+    if(m.type==="playerKilled"){
+      addKillFeed(`${m.killerName} ⚡ eliminated ${m.victimName}`);
+      const victim=players.get(m.victimId);
+      if(victim)victim.alive=false;
+
+      if(m.victimId===me){
+        deathShown=true;
+        $("dead").classList.remove("hidden");
+        $("deadText").textContent="💥 Destroyed — respawning in "+(m.respawnMs/1000).toFixed(1)+"s";
+      }
+    }
+
+    if(m.type==="respawn"){
+      const p=players.get(m.id);
+      if(p)Object.assign(p,m);
+      if(m.id===me){
+        deathShown=false;
+        $("dead").classList.add("hidden");
+      }
+      burst(m.x,m.y,"#79e8ff");
+    }
+
+    if(m.type==="powerupSpawned"){
+      if(m.powerup) powerups.set(m.powerup.id,m.powerup);
+      return;
+    }
+
+    if(m.type==="powerupCollected"){
+      powerups.delete(m.id);
+      const p=players.get(m.playerId);
+      if(p){
+        p.shieldUntil=m.shieldUntil||0;
+        p.damageUntil=m.damageUntil||0;
+        p.speedUntil=m.speedUntil||0;
+      }
+      const info=POWER_INFO[m.type];
+      addKillFeed(`${m.playerName} ${info.icon} collected ${info.name}`);
+      burst(p?p.x:W/2,p?p.y:H/2,info.color);
+      return;
+    }
+
+    if(m.type==="matchFinished"){
+      phase="finished";
+      $("timer").classList.add("hidden");
+      $("scoreboard").classList.remove("hidden");
+      $("dead").classList.add("hidden");
+      renderLeaderboard(m.leaderboard||[]);
+    }
+  };
+}
+
+function formatDuration(ms){
+  const total=Math.round(ms/1000);
+  const min=Math.floor(total/60),sec=total%60;
+  return sec?`${min}m ${sec}s`:`${min} min`;
+}
+
+function renderLobby(){
+  if($("lobby").classList.contains("hidden"))return;
+
+  $("players").innerHTML=[...players.values()].map((p,i)=>
+    `<div class="player" style="border-color:${colors[i%colors.length]}">${escapeHtml(p.name)}${p.id===me?" (YOU)":""}</div>`
+  ).join("");
+
+  $("lobbyHint").textContent=players.size<2
+    ?"Waiting for another player…"
+    :`${players.size}/5 players ready`;
+
+  $("start").disabled=!host||players.size<2;
+}
+
+function renderScores(){
+  const rows=[...players.values()].sort((a,b)=>b.score-a.score);
+
+  $("scoreRows").innerHTML=rows.map((p,i)=>
+    `<div class="scoreline">
+      <span>${i+1}. ${escapeHtml(p.name)}${p.id===me?" ★":""}<small>${p.kills||0}K / ${p.deaths||0}D</small></span>
+      <b>${p.score}</b>
+    </div>`
+  ).join("");
+}
+
+function renderLeaderboard(rows){
+  $("leaderboard").classList.remove("hidden");
+
+  const winner=rows[0];
+  $("winnerText").textContent=winner
+    ? `🏆 ${winner.name} wins with ${winner.score} points!`
+    : "Match complete.";
+
+  $("leaderRows").innerHTML=rows.map((p,i)=>
+    `<div class="lbrow">
+      <span class="rank">${i<3?["🥇","🥈","🥉"][i]:(i+1)}</span>
+      <span class="${i===0?"winner":""}">${escapeHtml(p.name)}${p.id===me?" ★":""}</span>
+      <b>${p.score}</b>
+      <span>${p.kills}</span>
+      <span>${p.deaths}</span>
+    </div>`
+  ).join("");
+
+  if(host)$("newMatch").classList.remove("hidden");
+  else $("newMatch").classList.add("hidden");
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
+}
+
+function showCountdown(n){
+  if(n===shownCountdown)return;
+  shownCountdown=n;
+  $("countdown").classList.remove("hidden");
+  $("countNum").textContent=n;
+  $("countNum").style.animation="none";
+  void $("countNum").offsetWidth;
+  $("countNum").style.animation="pop .9s ease both";
+  setStatus("Battle starts in "+n+"…");
+}
+
+function hideCountdown(){
+  shownCountdown=-1;
+  $("countdown").classList.add("hidden");
+}
+
+function updateBuffs(){
+  const p=players.get(me);
+  if(!p){$("buffs").innerHTML="";return}
+  const now=Date.now(),items=[];
+  if((p.shieldUntil||0)>now)items.push(`<span class="buff shield">🛡️ SHIELD ${Math.ceil((p.shieldUntil-now)/1000)}s</span>`);
+  if((p.damageUntil||0)>now)items.push(`<span class="buff damage">💥 BLAST ${Math.ceil((p.damageUntil-now)/1000)}s</span>`);
+  if((p.speedUntil||0)>now)items.push(`<span class="buff speed">⚡ SPEED ${Math.ceil((p.speedUntil-now)/1000)}s</span>`);
+  $("buffs").innerHTML=items.join("");
+}
+
+function addKillFeed(text){
+  const el=document.createElement("div");
+  el.className="kill";
+  el.textContent=text;
+  $("killfeed").appendChild(el);
+  setTimeout(()=>el.remove(),4000);
+}
+
+$("create").onclick=()=>{
+  clearError();
+  if(!ws||ws.readyState!==WebSocket.OPEN)return showError("Not connected to the server yet.");
+
+  const minutes=chosenMinutes();
+  if(minutes===null)return showError("Choose a valid match time.");
+
+  send({type:"create",name:getName(),minutes});
+};
+
+$("join").onclick=()=>{
+  clearError();
+  if(!ws||ws.readyState!==WebSocket.OPEN)return showError("Not connected to the server yet.");
+
+  const code=$("code").value.trim().toUpperCase();
+  if(code.length!==6)return showError("Enter the 6-character room code.");
+
+  send({type:"join",room:code,name:getName()});
+};
+
+$("start").onclick=()=>send({type:"start"});
+
+$("newMatch").onclick=()=>{
+  $("leaderboard").classList.add("hidden");
+  deathShown=false;
+  send({type:"newMatch"});
+};
+
+addEventListener("keydown",e=>{
+  if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))return;
+  keys[e.key.toLowerCase()]=true;
+});
+
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+c.onmousemove=e=>{
+  const r=c.getBoundingClientRect();
+  mouse.x=e.clientX-r.left;
+  mouse.y=e.clientY-r.top;
+};
+
+c.onclick=shoot;
+
+function shoot(){
+  const p=players.get(me);
+  if(phase!=="battle"||!p||!p.alive)return;
+
+  const a=Math.atan2(mouse.y-p.y,mouse.x-p.x);
+
+  const enhanced=Date.now() < (p.damageUntil||0);
+  const o={
+    x:p.x+Math.cos(a)*22,
+    y:p.y+Math.sin(a)*22,
+    vx:Math.cos(a)*650,
+    vy:Math.sin(a)*650,
+    enhanced
+  };
+
+  shots.push({...o,id:me,life:1});
+  send({type:"shot",...o});
+}
+
+function burst(x,y,col){
+  for(let i=0;i<18;i++){
+    particles.push({
+      x,y,
+      vx:(Math.random()-.5)*320,
+      vy:(Math.random()-.5)*320,
+      l:.7,
+      c:col
+    });
+  }
+}
+
+function loop(t){
+  const dt=Math.min(.033,(t-(loop.last||t))/1000);
+  loop.last=t;
+
+  const p=players.get(me);
+  updateBuffs();
+
+  if(phase==="battle"&&p&&p.alive){
+    const x=(keys.d?1:0)-(keys.a?1:0);
+    const y=(keys.s?1:0)-(keys.w?1:0);
+
+    if(x||y){
+      const len=Math.hypot(x,y);
+      const speedBoost=Date.now() < (p.speedUntil||0) ? 1.4 : 1;
+      p.x=Math.max(20,Math.min(W-20,p.x+x/len*250*speedBoost*dt));
+      p.y=Math.max(20,Math.min(H-20,p.y+y/len*250*speedBoost*dt));
+    }
+
+    p.angle=Math.atan2(mouse.y-p.y,mouse.x-p.x);
+
+    // Touch / fly into a crystal to collect it.
+    for(const power of powerups.values()){
+      if(Math.hypot(p.x-power.x,p.y-power.y)<52){
+        send({type:"collectPowerup",id:power.id});
+        burst(power.x,power.y,POWER_INFO[power.type].color);
+        break;
+      }
+    }
+
+    if(t-lastSend>50){
+      lastSend=t;
+      send({type:"input",x:p.x,y:p.y,angle:p.angle});
+    }
+  }
+
+  if(matchEndsAt&&phase==="battle"){
+    const left=Math.max(0,matchEndsAt-Date.now());
+    const sec=Math.ceil(left/1000);
+    const mm=Math.floor(sec/60),ss=sec%60;
+    $("timer").textContent=String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
+    if(left<10000)$("timer").style.color="#ff4965";
+    else $("timer").style.color="#fff";
+  }
+
+
+  shots.forEach(s=>{
+    s.x+=s.vx*(s.enhanced?1.05:1)*dt;
+    s.y+=s.vy*(s.enhanced?1.05:1)*dt;
+    s.life-=dt;
+
+    players.forEach(v=>{
+      if(v.id===s.id||!v.alive)return;
+
+      if(Math.hypot(v.x-s.x,v.y-s.y)<(s.enhanced?27:20)){
+        s.life=0;
+
+        const idx=Math.max(0,[...players.keys()].indexOf(s.id));
+        burst(s.x,s.y,colors[idx%colors.length]);
+
+        if(s.id===me){
+          send({type:"hit",victim:v.id,damage:s.enhanced?51:34});
+        }
+      }
+    });
+  });
+
+  shots=shots.filter(s=>s.life>0&&s.x>-30&&s.x<W+30&&s.y>-30&&s.y<H+30);
+
+  particles.forEach(q=>{
+    q.x+=q.vx*dt;
+    q.y+=q.vy*dt;
+    q.l-=dt;
+  });
+
+  particles=particles.filter(q=>q.l>0);
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#6d79a51c";
+
+  for(let x=0;x<W;x+=40){
+    ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();
+  }
+
+  for(let y=0;y<H;y+=40){
+    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+  }
+
+  // IMPORTANT: draw power-ups AFTER clearRect() and the grid.
+  // Previously they were drawn in loop(), then draw() cleared the canvas,
+  // so the server-side pickups existed but were invisible.
+  powerups.forEach(power=>{
+    const info=POWER_INFO[power.type];
+    const t=performance.now()/1000;
+    const pulse=1+Math.sin(t*4+power.x)*0.12;
+    const bob=Math.sin(t*2.4+power.y)*5;
+    const py=power.y+bob;
+
+    ctx.save();
+    ctx.translate(power.x,py);
+
+    // Large visible pickup field.
+    ctx.globalAlpha=.18;
+    ctx.fillStyle=info.color;
+    ctx.beginPath();ctx.arc(0,0,54*pulse,0,Math.PI*2);ctx.fill();
+
+    ctx.globalAlpha=.65;
+    ctx.strokeStyle=info.color;
+    ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,0,42+Math.sin(t*5+power.x)*4,0,Math.PI*2);ctx.stroke();
+
+    // Glowing crystal.
+    ctx.globalAlpha=1;
+    ctx.shadowBlur=35;
+    ctx.shadowColor=info.color;
+    ctx.fillStyle=info.color;
+    ctx.beginPath();
+    ctx.moveTo(0,-30*pulse);
+    ctx.lineTo(21*pulse,-10*pulse);
+    ctx.lineTo(14*pulse,24*pulse);
+    ctx.lineTo(-14*pulse,24*pulse);
+    ctx.lineTo(-21*pulse,-10*pulse);
+    ctx.closePath();ctx.fill();
+
+    ctx.shadowBlur=0;
+    ctx.fillStyle="#fff";
+    ctx.globalAlpha=.9;
+    ctx.beginPath();
+    ctx.moveTo(0,-21*pulse);ctx.lineTo(9*pulse,-7*pulse);
+    ctx.lineTo(4*pulse,12*pulse);ctx.lineTo(-7*pulse,-7*pulse);
+    ctx.closePath();ctx.fill();
+
+    // Icon.
+    ctx.globalAlpha=1;
+    ctx.font="26px system-ui";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillStyle="#11152a";
+    ctx.fillText(info.icon,0,1);
+    ctx.restore();
+
+    // Clear label underneath every crystal.
+    ctx.textAlign="center";
+    ctx.textBaseline="alphabetic";
+    ctx.font="900 12px system-ui";
+    ctx.fillStyle=info.color;
+    ctx.shadowBlur=12;
+    ctx.shadowColor=info.color;
+    ctx.fillText(info.name,power.x,py+48);
+    ctx.shadowBlur=0;
+    ctx.font="900 9px system-ui";
+    ctx.fillStyle="#fff";
+    ctx.fillText("TOUCH TO COLLECT",power.x,py+62);
+  });
+
+  shots.forEach(s=>{
+    const idx=Math.max(0,[...players.keys()].indexOf(s.id));
+    if(s.enhanced){
+      ctx.save();
+      ctx.translate(s.x,s.y);
+      ctx.rotate(Math.atan2(s.vy,s.vx));
+      ctx.shadowBlur=24;
+      ctx.shadowColor="#ff63d5";
+      ctx.fillStyle="#ff63d5";
+      ctx.beginPath();
+      ctx.ellipse(0,0,14,8,0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle="#fff";
+      ctx.beginPath();
+      ctx.ellipse(4,0,5,3,0,0,Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+    }else{
+      ctx.strokeStyle=colors[idx%colors.length]||"#fff";
+      ctx.lineWidth=4;
+      ctx.beginPath();
+      ctx.moveTo(s.x-s.vx*.025,s.y-s.vy*.025);
+      ctx.lineTo(s.x,s.y);
+      ctx.stroke();
+    }
+  });
+
+  [...players.values()].forEach((p,i)=>{
+    if(!p.alive)return;
+
+    const now=Date.now();
+    const shield=now<(p.shieldUntil||0);
+
+    ctx.save();
+    ctx.translate(p.x,p.y);
+    ctx.rotate(p.angle);
+
+    if(shield){
+      ctx.shadowBlur=25;
+      ctx.shadowColor="#61f5ff";
+      ctx.strokeStyle="#61f5ff";
+      ctx.lineWidth=3;
+      ctx.beginPath();
+      ctx.arc(0,0,28,0,Math.PI*2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle=colors[i%colors.length];
+    ctx.beginPath();
+    ctx.moveTo(22,0);
+    ctx.lineTo(-13,-12);
+    ctx.lineTo(-7,0);
+    ctx.lineTo(-13,12);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle="#fff";
+    ctx.beginPath();
+    ctx.arc(0,0,4,0,Math.PI*2);
+    ctx.fill();
+
+    ctx.restore();
+
+    ctx.textAlign="center";
+    ctx.font="11px system-ui";
+    ctx.fillStyle="#fff";
+    ctx.fillText(p.name,p.x,p.y-30);
+
+    ctx.fillStyle="#111";
+    ctx.fillRect(p.x-18,p.y-25,36,4);
+
+    ctx.fillStyle=colors[i%colors.length];
+    ctx.fillRect(p.x-18,p.y-25,36*Math.max(0,p.hp)/100,4);
+
+    if(now<(p.speedUntil||0)){
+      ctx.font="12px system-ui";ctx.fillStyle="#ffd34e";ctx.fillText("⚡",p.x+26,p.y+5);
+    }
+    if(now<(p.damageUntil||0)){
+      ctx.font="12px system-ui";ctx.fillStyle="#ff63d5";ctx.fillText("💥",p.x-26,p.y+5);
+    }
+  });
+
+  particles.forEach(q=>{
+    ctx.globalAlpha=Math.max(0,q.l*1.5);
+    ctx.fillStyle=q.c;
+    ctx.beginPath();
+    ctx.arc(q.x,q.y,3,0,Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha=1;
+  });
+}
+
+connect();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
