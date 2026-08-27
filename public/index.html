@@ -250,8 +250,62 @@ function connect(){
       host=(m.hostId===me);
       matchEndsAt=m.endsAt||0;
 
-      players.clear();
-      (m.players||[]).forEach(p=>players.set(p.id,p));
+      // Keep local prediction and smooth remote-player rendering.
+      const incomingPlayers = m.players || [];
+      const incomingIds = new Set();
+
+      incomingPlayers.forEach(next => {
+        incomingIds.add(next.id);
+        const current = players.get(next.id);
+
+        if (!current) {
+          players.set(next.id, {
+            ...next,
+            renderX: next.x,
+            renderY: next.y,
+            targetX: next.x,
+            targetY: next.y,
+            targetAngle: next.angle
+          });
+          return;
+        }
+
+        // Network coordinates become the target for remote players.
+        // The local player's position is predicted immediately on this client
+        // and must NOT be snapped back every 50ms by the network.
+        if (next.id === me) {
+          current.serverX = next.x;
+          current.serverY = next.y;
+          current.hp = next.hp;
+          current.score = next.score;
+          current.kills = next.kills;
+          current.deaths = next.deaths;
+          current.alive = next.alive;
+          current.shieldUntil = next.shieldUntil;
+          current.damageUntil = next.damageUntil;
+          current.speedUntil = next.speedUntil;
+          current.name = next.name;
+          current.angle = next.angle;
+        } else {
+          current.targetX = next.x;
+          current.targetY = next.y;
+          current.targetAngle = next.angle;
+          current.hp = next.hp;
+          current.score = next.score;
+          current.kills = next.kills;
+          current.deaths = next.deaths;
+          current.alive = next.alive;
+          current.shieldUntil = next.shieldUntil;
+          current.damageUntil = next.damageUntil;
+          current.speedUntil = next.speedUntil;
+          current.name = next.name;
+        }
+      });
+
+      for (const id of players.keys()) {
+        if (!incomingIds.has(id)) players.delete(id);
+      }
+
       powerups.clear();
       (m.powerups||[]).forEach(power=>powerups.set(power.id,power));
 
@@ -302,7 +356,37 @@ function connect(){
 
     if(m.type==="playerUpdate"){
       const p=players.get(m.id);
-      if(p)Object.assign(p,m);
+
+      if(p){
+        if(m.id===me){
+          // Keep local movement/aim responsive. Only accept server-owned stats.
+          p.serverX=m.x;
+          p.serverY=m.y;
+          p.hp=m.hp;
+          p.score=m.score;
+          p.kills=m.kills;
+          p.deaths=m.deaths;
+          p.alive=m.alive;
+          p.shieldUntil=m.shieldUntil||0;
+          p.damageUntil=m.damageUntil||0;
+          p.speedUntil=m.speedUntil||0;
+        }else{
+          // Never snap a remote ship to a packet position.
+          // Store it as a target and interpolate in the render loop.
+          p.targetX=m.x;
+          p.targetY=m.y;
+          p.targetAngle=m.angle;
+          p.hp=m.hp;
+          p.score=m.score;
+          p.kills=m.kills;
+          p.deaths=m.deaths;
+          p.alive=m.alive;
+          p.shieldUntil=m.shieldUntil||0;
+          p.damageUntil=m.damageUntil||0;
+          p.speedUntil=m.speedUntil||0;
+        }
+      }
+
       renderScores();
       updateBuffs();
       return;
@@ -324,7 +408,18 @@ function connect(){
 
     if(m.type==="respawn"){
       const p=players.get(m.id);
-      if(p)Object.assign(p,m);
+      if(p){
+        p.x=m.x;
+        p.y=m.y;
+        p.renderX=m.x;
+        p.renderY=m.y;
+        p.targetX=m.x;
+        p.targetY=m.y;
+        p.angle=m.angle;
+        p.targetAngle=m.angle;
+        p.hp=m.hp;
+        p.alive=m.alive;
+      }
       if(m.id===me){
         deathShown=false;
         $("dead").classList.add("hidden");
@@ -533,6 +628,27 @@ function loop(t){
   const p=players.get(me);
   updateBuffs();
 
+  // Smooth remote players between network packets.
+  // Local player remains fully client-predicted and therefore feels immediate.
+  for(const other of players.values()){
+    if(other.id===me || !other.alive) continue;
+
+    if(!Number.isFinite(other.renderX)) other.renderX=other.x;
+    if(!Number.isFinite(other.renderY)) other.renderY=other.y;
+    if(!Number.isFinite(other.targetX)) other.targetX=other.x;
+    if(!Number.isFinite(other.targetY)) other.targetY=other.y;
+    if(!Number.isFinite(other.targetAngle)) other.targetAngle=other.angle||0;
+
+    const smooth=1-Math.exp(-14*dt);
+    other.renderX += (other.targetX-other.renderX)*smooth;
+    other.renderY += (other.targetY-other.renderY)*smooth;
+
+    let da=other.targetAngle-(other.angle||0);
+    while(da>Math.PI) da-=Math.PI*2;
+    while(da<-Math.PI) da+=Math.PI*2;
+    other.angle += da*Math.min(1,1-Math.exp(-18*dt));
+  }
+
   if(phase==="battle"&&p&&p.alive){
     const x=(keys.d?1:0)-(keys.a?1:0);
     const y=(keys.s?1:0)-(keys.w?1:0);
@@ -544,6 +660,9 @@ function loop(t){
       p.y=Math.max(20,Math.min(H-20,p.y+y/len*250*speedBoost*dt));
     }
 
+    // Local player is rendered directly from predicted coordinates.
+    p.renderX=p.x;
+    p.renderY=p.y;
     p.angle=Math.atan2(mouse.y-p.y,mouse.x-p.x);
 
     // Touch / fly into a crystal to collect it.
@@ -579,7 +698,9 @@ function loop(t){
     players.forEach(v=>{
       if(v.id===s.id||!v.alive)return;
 
-      if(Math.hypot(v.x-s.x,v.y-s.y)<(s.enhanced?27:20)){
+      const vx = v.id===me ? v.x : (Number.isFinite(v.renderX)?v.renderX:v.x);
+      const vy = v.id===me ? v.y : (Number.isFinite(v.renderY)?v.renderY:v.y);
+      if(Math.hypot(vx-s.x,vy-s.y)<(s.enhanced?27:20)){
         s.life=0;
 
         const idx=Math.max(0,[...players.keys()].indexOf(s.id));
@@ -718,8 +839,11 @@ function draw(){
     const now=Date.now();
     const shield=now<(p.shieldUntil||0);
 
+    const drawX = p.id===me ? p.x : (Number.isFinite(p.renderX)?p.renderX:p.x);
+    const drawY = p.id===me ? p.y : (Number.isFinite(p.renderY)?p.renderY:p.y);
+
     ctx.save();
-    ctx.translate(p.x,p.y);
+    ctx.translate(drawX,drawY);
     ctx.rotate(p.angle);
 
     if(shield){
@@ -751,19 +875,19 @@ function draw(){
     ctx.textAlign="center";
     ctx.font="11px system-ui";
     ctx.fillStyle="#fff";
-    ctx.fillText(p.name,p.x,p.y-30);
+    ctx.fillText(p.name,drawX,drawY-30);
 
     ctx.fillStyle="#111";
-    ctx.fillRect(p.x-18,p.y-25,36,4);
+    ctx.fillRect(drawX-18,drawY-25,36,4);
 
     ctx.fillStyle=colors[i%colors.length];
-    ctx.fillRect(p.x-18,p.y-25,36*Math.max(0,p.hp)/100,4);
+    ctx.fillRect(drawX-18,drawY-25,36*Math.max(0,p.hp)/100,4);
 
     if(now<(p.speedUntil||0)){
-      ctx.font="12px system-ui";ctx.fillStyle="#ffd34e";ctx.fillText("⚡",p.x+26,p.y+5);
+      ctx.font="12px system-ui";ctx.fillStyle="#ffd34e";ctx.fillText("⚡",drawX+26,drawY+5);
     }
     if(now<(p.damageUntil||0)){
-      ctx.font="12px system-ui";ctx.fillStyle="#ff63d5";ctx.fillText("💥",p.x-26,p.y+5);
+      ctx.font="12px system-ui";ctx.fillStyle="#ff63d5";ctx.fillText("💥",drawX-26,drawY+5);
     }
   });
 
